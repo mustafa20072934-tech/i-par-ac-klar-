@@ -1,0 +1,116 @@
+import queue
+import threading
+import time
+import matplotlib.pyplot as plt
+
+
+def giris_cikis_gorevi(bekleme_suresi: float) -> None:
+    """Ag veya disk beklemesini (I/O-bound) temsil eder."""
+    time.sleep(bekleme_suresi)
+
+
+def islemci_gorevi(iterasyon: int) -> int:
+    """Islemci agirlikli (CPU-bound) hesaplama yapar."""
+    toplam = 0
+    for i in range(iterasyon):
+        toplam += (i * i) % 97
+    return toplam
+
+
+def giris_cikis_calistir(
+    parcacik_sayisi: int, toplam_gorev: int = 8, gorev_suresi: float = 0.25
+) -> float:
+    kuyruk = queue.Queue()
+    for _ in range(toplam_gorev):
+        kuyruk.put(gorev_suresi)
+
+    def isci() -> None:
+        while True:
+            try:
+                sure = kuyruk.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                giris_cikis_gorevi(sure)
+            finally:
+                kuyruk.task_done()
+
+    baslangic = time.perf_counter()
+    parcaciklar = []
+    for _ in range(parcacik_sayisi):
+        p = threading.Thread(target=isci)
+        try:
+            p.start()
+        except Exception as hata:
+            print(f"p.start() hatasi: {type(hata).__name__} -> {hata}")
+            raise
+        parcaciklar.append(p)
+
+    for p in parcaciklar:
+        p.join()
+    return time.perf_counter() - baslangic
+
+
+def islemci_calistir(parcacik_sayisi: int, toplam_is: int = 12_000_000) -> float:
+    parca_basi_is = toplam_is // parcacik_sayisi
+    kalan = toplam_is % parcacik_sayisi
+
+    baslangic = time.perf_counter()
+    parcaciklar = []
+    for i in range(parcacik_sayisi):
+        is_miktari = parca_basi_is + (1 if i < kalan else 0)
+        p = threading.Thread(target=islemci_gorevi, args=(is_miktari,))
+        try:
+            p.start()
+        except Exception as hata:
+            print(f"p.start() hatasi: {type(hata).__name__} -> {hata}")
+            raise
+        parcaciklar.append(p)
+
+    for p in parcaciklar:
+        p.join()
+    return time.perf_counter() - baslangic
+
+
+def ortalama_sure_olc(fonksiyon, parcacik_sayisi: int, tekrar: int = 3) -> float:
+    fonksiyon(parcacik_sayisi)
+    sureler = [fonksiyon(parcacik_sayisi) for _ in range(tekrar)]
+    return sum(sureler) / len(sureler)
+
+
+def ana_program() -> None:
+    parcacik_sayilari = [1, 2, 4, 8]
+    giris_cikis_sureleri = [
+        ortalama_sure_olc(giris_cikis_calistir, n) for n in parcacik_sayilari
+    ]
+    islemci_sureleri = [
+        ortalama_sure_olc(islemci_calistir, n) for n in parcacik_sayilari
+    ]
+
+    print("Parcacik Sayisi | G/C (I/O) Suresi (sn) | Islemci (CPU) Suresi (sn)")
+    print("-" * 68)
+    for n, gc_s, cpu_s in zip(parcacik_sayilari, giris_cikis_sureleri, islemci_sureleri):
+        print(f"{n:<15} | {gc_s:<21.4f} | {cpu_s:<25.4f}")
+
+    fig, (sol_eksen, sag_eksen) = plt.subplots(1, 2, figsize=(11, 4.5))
+    etiketler = [str(n) for n in parcacik_sayilari]
+
+    sol_eksen.bar(etiketler, giris_cikis_sureleri)
+    sol_eksen.set_title("Giris/Cikis (I/O) Calisma Suresi")
+    sol_eksen.set_xlabel("Is Parcagcigi Sayisi")
+    sol_eksen.set_ylabel("Sure (saniye)")
+    sol_eksen.grid(axis="y", linestyle="--", alpha=0.5)
+
+    sag_eksen.bar(etiketler, islemci_sureleri)
+    sag_eksen.set_title("Islemci (CPU) Calisma Suresi")
+    sag_eksen.set_xlabel("Is Parcagcigi Sayisi")
+    sag_eksen.set_ylabel("Sure (saniye)")
+    sag_eksen.grid(axis="y", linestyle="--", alpha=0.5)
+
+    plt.tight_layout()
+    plt.savefig("is_parcaciklari_karsilastirma.png", dpi=300)
+    print("\nGrafik 'is_parcaciklari_karsilastirma.png' olarak kaydedildi.")
+
+
+if __name__ == "__main__":
+    ana_program()
